@@ -5,6 +5,7 @@ const { sendToUsers } = require('./fcm');
 const { logCreation } = require('./creationLogger');
 const { getSite } = require('./site');
 const { ensureGreywireUser } = require('./greywire');
+const { isBlockedDm } = require('./blocks');
 
 require('dotenv').config();
 
@@ -242,6 +243,11 @@ const initializeSocket = (io) => {
         const room = await client.query('SELECT id FROM chat_rooms WHERE id = $1 AND is_active = true', [roomId]);
         if (room.rowCount === 0) {
           socket.emit('error', { message: 'Chat room not found' });
+          return;
+        }
+
+        if (await isBlockedDm(client, roomId, socket.user.id)) {
+          socket.emit('error', { message: "You can't message this person" });
           return;
         }
 

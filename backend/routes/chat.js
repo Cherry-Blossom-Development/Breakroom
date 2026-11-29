@@ -11,6 +11,8 @@ const { extractToken } = require('../utilities/auth');
 const { checkAndFilterContent } = require('../utilities/contentFilter');
 const { sendToUsers } = require('../utilities/fcm');
 const { logCreation } = require('../utilities/creationLogger');
+const { isGreywireUser } = require('../utilities/greywire');
+const { isBlockedPair, isBlockedDm } = require('../utilities/blocks');
 
 require('dotenv').config();
 
@@ -353,6 +355,9 @@ router.post('/rooms/:roomId/messages', authenticateToken, async (req, res) => {
     if (room.rowCount === 0) {
       return res.status(404).json({ message: 'Chat room not found' });
     }
+    if (await isBlockedDm(client, roomId, req.user.id)) {
+      return res.status(403).json({ message: "You can't message this person" });
+    }
 
     // Insert message
     const result = await client.query(
@@ -435,6 +440,9 @@ router.post('/rooms/:roomId/image', authenticateToken, upload.single('image'), a
     if (room.rowCount === 0) {
       return res.status(404).json({ message: 'Chat room not found' });
     }
+    if (await isBlockedDm(client, roomId, req.user.id)) {
+      return res.status(403).json({ message: "You can't message this person" });
+    }
 
     // Generate S3 key
     const ext = path.extname(req.file.originalname).toLowerCase();
@@ -509,6 +517,9 @@ router.post('/rooms/:roomId/video', authenticateToken, videoUpload.single('video
     const room = await client.query('SELECT id FROM chat_rooms WHERE id = $1 AND is_active = true', [roomId]);
     if (room.rowCount === 0) {
       return res.status(404).json({ message: 'Chat room not found' });
+    }
+    if (await isBlockedDm(client, roomId, req.user.id)) {
+      return res.status(403).json({ message: "You can't message this person" });
     }
 
     // Generate S3 key
@@ -1248,6 +1259,17 @@ router.post('/dm', authenticateToken, async (req, res) => {
     );
     if (target.rowCount === 0) {
       return res.status(404).json({ message: 'User not found' });
+    }
+
+    // On the Greywire site you can only message other Greywire users, as with
+    // friend requests (routes/friends.js).
+    if (req.site === 'greywire' && !(await isGreywireUser(client, userId))) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    // No DMs between people when either has blocked the other.
+    if (await isBlockedPair(client, req.user.id, userId)) {
+      return res.status(403).json({ message: "You can't message this person" });
     }
 
     // Find existing DM room between these two users
