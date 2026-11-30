@@ -6,6 +6,7 @@ const { logCreation } = require('./creationLogger');
 const { getSite } = require('./site');
 const { ensureGreywireUser } = require('./greywire');
 const { isBlockedDm } = require('./blocks');
+const { checkRoomAccess } = require('./roomAccess');
 
 require('dotenv').config();
 
@@ -239,10 +240,14 @@ const initializeSocket = (io) => {
 
       const client = await getClient();
       try {
-        // Verify room exists
-        const room = await client.query('SELECT id FROM chat_rooms WHERE id = $1 AND is_active = true', [roomId]);
-        if (room.rowCount === 0) {
+        // The room must exist, and private rooms and DMs need membership
+        const access = await checkRoomAccess(client, roomId, socket.user.id);
+        if (access === 'not_found') {
           socket.emit('error', { message: 'Chat room not found' });
+          return;
+        }
+        if (access === 'forbidden') {
+          socket.emit('error', { message: 'You are not a member of this room' });
           return;
         }
 

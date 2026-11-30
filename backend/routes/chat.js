@@ -13,6 +13,7 @@ const { sendToUsers } = require('../utilities/fcm');
 const { logCreation } = require('../utilities/creationLogger');
 const { isGreywireUser } = require('../utilities/greywire');
 const { isBlockedPair, isBlockedDm } = require('../utilities/blocks');
+const { requireRoomAccess } = require('../utilities/roomAccess');
 
 require('dotenv').config();
 
@@ -283,6 +284,8 @@ router.get('/rooms/:roomId/messages', authenticateToken, async (req, res) => {
 
   const client = await getClient();
   try {
+    if (!(await requireRoomAccess(client, roomId, req.user.id, res))) return;
+
     let query, params;
 
     if (before) {
@@ -350,11 +353,8 @@ router.post('/rooms/:roomId/messages', authenticateToken, async (req, res) => {
 
   const client = await getClient();
   try {
-    // Verify room exists
-    const room = await client.query('SELECT id FROM chat_rooms WHERE id = $1 AND is_active = true', [roomId]);
-    if (room.rowCount === 0) {
-      return res.status(404).json({ message: 'Chat room not found' });
-    }
+    // The room must exist, and private rooms and DMs need membership
+    if (!(await requireRoomAccess(client, roomId, req.user.id, res))) return;
     if (await isBlockedDm(client, roomId, req.user.id)) {
       return res.status(403).json({ message: "You can't message this person" });
     }
@@ -435,11 +435,8 @@ router.post('/rooms/:roomId/image', authenticateToken, upload.single('image'), a
 
   const client = await getClient();
   try {
-    // Verify room exists
-    const room = await client.query('SELECT id FROM chat_rooms WHERE id = $1 AND is_active = true', [roomId]);
-    if (room.rowCount === 0) {
-      return res.status(404).json({ message: 'Chat room not found' });
-    }
+    // The room must exist, and private rooms and DMs need membership
+    if (!(await requireRoomAccess(client, roomId, req.user.id, res))) return;
     if (await isBlockedDm(client, roomId, req.user.id)) {
       return res.status(403).json({ message: "You can't message this person" });
     }
@@ -513,11 +510,8 @@ router.post('/rooms/:roomId/video', authenticateToken, videoUpload.single('video
 
   const client = await getClient();
   try {
-    // Verify room exists
-    const room = await client.query('SELECT id FROM chat_rooms WHERE id = $1 AND is_active = true', [roomId]);
-    if (room.rowCount === 0) {
-      return res.status(404).json({ message: 'Chat room not found' });
-    }
+    // The room must exist, and private rooms and DMs need membership
+    if (!(await requireRoomAccess(client, roomId, req.user.id, res))) return;
     if (await isBlockedDm(client, roomId, req.user.id)) {
       return res.status(403).json({ message: "You can't message this person" });
     }
