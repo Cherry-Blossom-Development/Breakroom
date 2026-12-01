@@ -25,3 +25,7 @@ backend/test-emails/
 
 # Resumable session upload staging (backend/utilities/sessionUploads.js)
 backend/session-uploads/
+
+# Local screenshots and screen recordings
+/screenshots/
+/Screenshot *.jpg
