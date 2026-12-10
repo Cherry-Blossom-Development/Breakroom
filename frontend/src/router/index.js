@@ -90,6 +90,13 @@ const greywireRoutes = [
     meta: { publicLayout: true }, // Share links work for anyone
   },
   { path: '/band-invite/:token', name: 'bandInvite', component: () => import('../views/BandInvitePage.vue') },
+  // A band's public page, open to anyone (the apps' "View public page" opens it)
+  {
+    path: '/band/:bandUrl',
+    name: 'publicBandPage',
+    component: () => import('../views/PublicBandPage.vue'),
+    meta: { publicLayout: true },
+  },
   { path: '/friends', name: 'friends', component: () => import('../views/FriendsPage.vue'), meta: fullAccountOnly },
   // Profiles are members-only here, so they show inside the app, not publicly
   { path: '/user/:handle', name: 'publicProfile', component: () => import('../views/PublicProfilePage.vue'), meta: fullAccountOnly },

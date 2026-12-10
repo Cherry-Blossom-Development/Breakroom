@@ -2,6 +2,12 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { setFavicon, resetFavicon } from '@/utilities/favicon'
+import { isGreywire, siteName } from '@/utilities/site.js'
+
+// The footer credits the site the page is on
+const poweredBy = isGreywire
+  ? { name: 'Greywire Studio', url: 'https://greywirestudio.com/' }
+  : { name: 'Prosaurus', url: 'https://www.prosaurus.com' }
 
 const props = defineProps({
   resolvedBandUrl: { type: String, default: null },
@@ -113,7 +119,7 @@ function formatTime(s) {
     <div v-else-if="notFound" class="bp-not-found">
       <h1>Band page not found</h1>
       <p>This band page doesn't exist or hasn't been published yet.</p>
-      <a href="/" class="bp-home-link">Go to Prosaurus</a>
+      <a href="/" class="bp-home-link">Go to {{ siteName }}</a>
     </div>
 
     <main v-else class="bp-content">
@@ -213,7 +219,7 @@ function formatTime(s) {
       </section>
 
       <footer class="bp-footer">
-        <a href="https://www.prosaurus.com" class="bp-prosaurus-link">Powered by Prosaurus</a>
+        <a :href="poweredBy.url" class="bp-prosaurus-link">Powered by {{ poweredBy.name }}</a>
       </footer>
     </main>
   </div>
