@@ -2,6 +2,15 @@ const express = require('express');
 const router = express.Router();
 const { getClient } = require('../utilities/db');
 const { getS3Url, streamFromS3 } = require('../utilities/aws-s3');
+const { isActiveCustomDomain } = require('../utilities/customDomainCache');
+
+// Each site shows only its own bands' pages: community.greywirestudio.com/band/x
+// is a Greywire band, prosaurus.com/band/x a Prosaurus one. A band's connected
+// custom domain shows its page whatever the site (custom domains count as
+// Prosaurus in req.site). band_url is unique across both sites (030-band-pages.sql).
+function siteFilter(req) {
+  return isActiveCustomDomain(req.hostname) ? null : req.site;
+}
 
 // GET /api/band-page/:bandUrl — public: full band page data
 router.get('/:bandUrl', async (req, res) => {
@@ -12,8 +21,9 @@ router.get('/:bandUrl', async (req, res) => {
               b.name AS band_name
        FROM band_pages bp
        JOIN bands b ON b.id = bp.band_id
-       WHERE bp.band_url = $1 AND bp.is_published = 1`,
-      [req.params.bandUrl]
+       WHERE bp.band_url = $1 AND bp.is_published = 1
+         AND ($2 IS NULL OR b.site = $2)`,
+      [req.params.bandUrl, siteFilter(req)]
     );
     if (page.rowCount === 0) return res.status(404).json({ message: 'Band page not found' });
 
