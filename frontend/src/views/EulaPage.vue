@@ -15,7 +15,7 @@
     </div>
     <h1>End User License Agreement</h1>
     <p class="app-subtitle">{{ isGreywire ? 'Greywire Studio community — community.greywirestudio.com' : 'Prosaurus — prosaurus.com' }}</p>
-    <p class="effective-date">Effective Date: {{ isGreywire ? 'November 20, 2026' : 'March 18, 2026' }}</p>
+    <p class="effective-date">Effective Date: {{ isGreywire ? 'December 11, 2026' : 'March 18, 2026' }}</p>
 
     <p class="intro">
       This End User License Agreement ("EULA" or "Agreement") is a legal agreement between you
@@ -86,7 +86,7 @@
       <p>
         Your account is shared with Prosaurus (prosaurus.com), another service run by Cherry Blossom
         Development LLC. You sign in to both with the same username and password, and your profile,
-        friends and direct messages are the same on both sites. Chat rooms, recordings and bands belong
+        friends, direct messages, and Lyric Lab songs and lyrics are the same on both sites. Chat rooms, recordings and bands belong
         to the site where they were created and are not shown on the other.
       </p>
       <p>

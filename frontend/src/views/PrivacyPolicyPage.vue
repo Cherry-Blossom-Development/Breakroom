@@ -2,7 +2,7 @@
   <section class="privacy-page page-container">
     <h1>Privacy Policy</h1>
     <p class="app-subtitle">{{ isGreywire ? 'Greywire Studio community — community.greywirestudio.com' : 'Prosaurus — Mobile Application' }}</p>
-    <p class="effective-date">Effective Date: {{ isGreywire ? 'November 20, 2026' : 'February 20, 2026' }}</p>
+    <p class="effective-date">Effective Date: {{ isGreywire ? 'December 11, 2026' : 'February 20, 2026' }}</p>
 
     <p v-if="isGreywire" class="intro">
       This Privacy Policy describes how Cherry Blossom Development LLC ("we," "us," or "our"),
@@ -38,7 +38,7 @@
         <li><strong>Account Information:</strong> Username, email address, and password when you register.</li>
         <li><strong>Profile Information:</strong> Display name, profile photo, bio, and any other details you choose to add to your profile.</li>
         <template v-if="isGreywire">
-          <li><strong>User Content:</strong> Chat messages, recordings, band pages, setlists, comments, ratings, and other content you create or share within the Community.</li>
+          <li><strong>User Content:</strong> Chat messages, recordings, band pages, setlists, songs and lyrics, comments, ratings, and other content you create or share within the Community.</li>
           <li><strong>Pedal Information:</strong> The serial number and model of any Greywire pedal you claim, and when you claimed it.</li>
           <li><strong>Payment Information:</strong> Greywire membership is free, and we collect no payment details for it. If you subscribe (one subscription covers Greywire and Prosaurus), billing details are processed by our payment provider or app store. We do not store full payment card numbers on our servers.</li>
         </template>
@@ -89,8 +89,8 @@
         </li>
         <li v-if="isGreywire">
           <strong>With Prosaurus:</strong> Your account is shared with Prosaurus (prosaurus.com), another service
-          run by Cherry Blossom Development LLC. Your profile, friends, and direct messages are the same on both
-          sites. Chat rooms, recordings, and bands stay on the site where they were created.
+          run by Cherry Blossom Development LLC. Your profile, friends, direct messages, and Lyric Lab songs and
+          lyrics are the same on both sites. Chat rooms, recordings, and bands stay on the site where they were created.
         </li>
         <li v-else>
           <strong>With Other Users:</strong> Content you post publicly (such as blog posts or gallery artwork
