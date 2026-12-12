@@ -77,6 +77,20 @@ const filteredInviteUsers = computed(() => {
 const isOnChatPage = computed(() => route.path === '/chat')
 const isOnAdminPage = computed(() => route.path.startsWith('/admin'))
 
+// Greywire: pedal transfers waiting for the user's answer, on My Pedals.
+// Checked on load and on every page change (the claim page changes it).
+const transfersWaiting = ref(0)
+async function loadTransfersWaiting() {
+  if (!isGreywire || !user.username || user.isGuest) return
+  try {
+    const res = await fetch('/api/greywire/membership', { credentials: 'include' })
+    if (res.ok) transfersWaiting.value = (await res.json()).transfersWaiting || 0
+  } catch { /* the badge is optional */ }
+}
+watch(() => [route.path, user.username], loadTransfersWaiting)
+// The claim page announces answered and new transfers
+window.addEventListener('greywire-transfers-changed', loadTransfersWaiting)
+
 // Initialize chat when navigating to chat page
 watch(isOnChatPage, async (onChat) => {
   if (onChat) {
@@ -85,6 +99,7 @@ watch(isOnChatPage, async (onChat) => {
 })
 
 onMounted(async () => {
+  loadTransfersWaiting()
   if (isOnChatPage.value) {
     await initChat()
   }
@@ -93,6 +108,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   document.removeEventListener('click', handleOutsideClick)
+  window.removeEventListener('greywire-transfers-changed', loadTransfersWaiting)
 })
 
 async function initChat() {
@@ -515,6 +531,11 @@ function handleNavClick() {
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
           <span>Friends</span>
           <span v-if="badges.friendRequestsUnread > 0" class="nav-badge">{{ badges.friendRequestsUnread }}</span>
+        </RouterLink>
+        <RouterLink v-if="isGreywire && !user.isGuest" to="/claim" class="nav-item" @click="handleNavClick">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2"/><circle cx="12" cy="15" r="3"/><circle cx="9" cy="6.5" r="1"/><circle cx="15" cy="6.5" r="1"/></svg>
+          <span>My Pedals</span>
+          <span v-if="transfersWaiting > 0" class="nav-badge">{{ transfersWaiting }}</span>
         </RouterLink>
         <RouterLink v-if="!isGreywire" to="/projects" class="nav-item" @click="handleNavClick">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>

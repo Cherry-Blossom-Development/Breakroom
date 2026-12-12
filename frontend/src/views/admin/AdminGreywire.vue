@@ -2,7 +2,7 @@
   <section>
     <h1>Greywire Membership</h1>
     <p class="page-subtitle">
-      Only Greywire members can use the community site. Members either claimed a registered pedal's serial or were
+      Members either claimed a registered pedal's serial or were
       granted access here by hand.
     </p>
 
@@ -95,6 +95,48 @@
       </div>
     </div>
 
+    <!-- Pending transfers (backend/utilities/pedalTransfers.js) -->
+    <div class="panel">
+      <h2>Pedal Transfers</h2>
+      <p class="panel-note">
+        Owners offer pedals and buyers ask for them; the pedal moves when the other side agrees.
+        A buyer's request the owner hasn't answered in {{ adminAfterDays }} days waits for us.
+      </p>
+      <div v-if="loadingTransfers" class="status-msg">Loading...</div>
+      <div v-else-if="transfers.length === 0" class="status-msg">No transfers waiting.</div>
+      <div v-else class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Pedal</th>
+              <th>Kind</th>
+              <th>From (owner)</th>
+              <th>To</th>
+              <th>Started</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="t in transfers" :key="t.id" :class="{ 'needs-admin': t.needsAdmin }">
+              <td><span class="mono">{{ t.pedal.serial }}</span><div class="sub">{{ t.pedal.model }}</div></td>
+              <td>
+                {{ t.kind === 'offer' ? 'Owner offered' : 'Buyer asked' }}
+                <div v-if="t.needsAdmin" class="sub waiting">Waiting for us</div>
+              </td>
+              <td>{{ t.fromHandle || 'a deleted user' }}</td>
+              <td>{{ t.toHandle || 'a deleted user' }}</td>
+              <td>{{ formatDate(t.createdAt) }}</td>
+              <td class="actions">
+                <button class="btn-sm" @click="resolveTransfer(t, 'complete')">Move pedal</button>
+                <button class="btn-sm btn-secondary" @click="resolveTransfer(t, 'decline')">Decline</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p v-if="transferError" class="error">{{ transferError }}</p>
+    </div>
+
     <!-- Hand grants -->
     <div class="panel">
       <h2>Granted by Hand</h2>
@@ -160,6 +202,11 @@ const moveError = ref('')
 const historyId = ref(null)
 const history = ref([])
 
+const transfers = ref([])
+const loadingTransfers = ref(true)
+const adminAfterDays = ref(14)
+const transferError = ref('')
+
 const grants = ref([])
 const loadingGrants = ref(true)
 const grantHandle = ref('')
@@ -182,6 +229,30 @@ async function loadPedals() {
   } finally {
     loadingPedals.value = false
   }
+}
+
+async function loadTransfers() {
+  loadingTransfers.value = true
+  try {
+    const res = await fetch('/api/admin/greywire/transfers', { credentials: 'include' })
+    const data = await res.json()
+    transfers.value = data.transfers || []
+    if (data.adminAfterDays) adminAfterDays.value = data.adminAfterDays
+  } finally {
+    loadingTransfers.value = false
+  }
+}
+
+async function resolveTransfer(t, action) {
+  const question = action === 'complete'
+    ? `Move ${t.pedal.serial} from ${t.fromHandle} to ${t.toHandle}?`
+    : `Decline moving ${t.pedal.serial} to ${t.toHandle}?`
+  if (!confirm(question)) return
+  transferError.value = ''
+  const res = await fetch(`/api/admin/greywire/transfers/${t.id}/${action}`, { method: 'POST', credentials: 'include' })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) transferError.value = data.message || 'Failed to update the transfer'
+  await Promise.all([loadTransfers(), loadPedals()])
 }
 
 async function loadGrants() {
@@ -241,7 +312,7 @@ async function updateOwner(p, handle) {
   if (res.ok) {
     movingId.value = null
     if (historyId.value === p.id) historyId.value = null
-    await Promise.all([loadPedals(), loadGrants()])
+    await Promise.all([loadPedals(), loadGrants(), loadTransfers()])
   }
   return res.ok ? '' : (data.message || 'Failed to update pedal')
 }
@@ -323,6 +394,7 @@ function formatDateTime(str) {
 }
 
 loadPedals()
+loadTransfers()
 loadGrants()
 </script>
 
@@ -387,6 +459,9 @@ textarea { font-family: monospace; resize: vertical; }
 .data-table thead { background: var(--color-background-soft); }
 .mono { font-family: monospace; }
 .sub { font-size: 0.8rem; color: var(--color-text-light); }
+.panel-note { font-size: 0.85rem; color: var(--color-text-light); margin: 0 0 12px; }
+.needs-admin td { background: rgba(208, 122, 62, 0.08); }
+.sub.waiting { color: var(--color-accent); font-weight: 600; }
 .actions { white-space: nowrap; }
 .actions button + button { margin-left: 4px; }
 
