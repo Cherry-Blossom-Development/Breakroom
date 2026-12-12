@@ -6,6 +6,7 @@ const { extractToken } = require('../utilities/auth');
 const { checkPermission } = require('../middleware/checkPermission');
 const { normalizeSerial, joinDefaultRooms } = require('../utilities/greywire');
 const { SURVEYS } = require('../utilities/surveys');
+const { ADMIN_AFTER_DAYS, needsAdmin, cancelOpenTransfers, resolveTransfer } = require('../utilities/pedalTransfers');
 require('dotenv').config();
 
 const SECRET_KEY = process.env.SECRET_KEY;
@@ -150,6 +151,7 @@ router.patch('/pedals/:id', async (req, res) => {
        VALUES ($1, $2, $3, $4, $5)`,
       [req.params.id, event, fromUserId, toUserId, req.user.id]
     );
+    await cancelOpenTransfers(client, req.params.id, req.user.id);
     await client.commit();
     if (toUserId) await joinDefaultRooms(client, toUserId);
     res.json({ message: toUserId ? `Pedal moved to ${handle}` : 'Pedal released' });
@@ -342,6 +344,66 @@ router.get('/surveys/:slug/responses', async (req, res) => {
   } catch (err) {
     console.error('Error loading survey responses:', err);
     res.status(500).json({ message: 'Failed to load responses' });
+  } finally {
+    client.release();
+  }
+});
+
+/**
+ * GET /api/admin/greywire/transfers
+ * Every pending pedal transfer, oldest first. needsAdmin marks a recipient's
+ * request the owner hasn't answered in ADMIN_AFTER_DAYS days: the admin queue.
+ */
+router.get('/transfers', async (req, res) => {
+  const client = await getClient();
+  try {
+    const result = await client.query(
+      `SELECT t.id, t.started_by, t.status, t.created_at,
+              p.id AS pedal_id, p.model, p.serial,
+              fu.handle AS from_handle, tu.handle AS to_handle
+       FROM greywire_pedal_transfers t
+       JOIN greywire_pedals p ON p.id = t.pedal_id
+       LEFT JOIN users fu ON fu.id = t.from_user_id
+       LEFT JOIN users tu ON tu.id = t.to_user_id
+       WHERE t.status = 'pending'
+       ORDER BY t.created_at, t.id`
+    );
+    res.json({
+      adminAfterDays: ADMIN_AFTER_DAYS,
+      transfers: result.rows.map(t => ({
+        id: t.id,
+        kind: t.started_by === 'owner' ? 'offer' : 'request',
+        pedal: { id: t.pedal_id, model: t.model, serial: t.serial },
+        fromHandle: t.from_handle,
+        toHandle: t.to_handle,
+        createdAt: t.created_at,
+        needsAdmin: needsAdmin(t),
+      })),
+    });
+  } catch (err) {
+    console.error('Error loading pedal transfers:', err);
+    res.status(500).json({ message: 'Failed to load transfers' });
+  } finally {
+    client.release();
+  }
+});
+
+/**
+ * POST /api/admin/greywire/transfers/:id/complete | decline
+ * An admin answers for the owner: moves the pedal to the requester, or
+ * declines. Works on any pending transfer, not only the queue.
+ */
+router.post('/transfers/:id/:action', async (req, res) => {
+  const outcome = { complete: 'completed', decline: 'declined' }[req.params.action];
+  if (!outcome) return res.status(404).json({ message: 'Not found' });
+  const client = await getClient();
+  try {
+    const result = await resolveTransfer(client, req.params.id, outcome, req.user.id, () => null);
+    if (!result.ok) return res.status(result.status).json({ message: result.message });
+    res.json({ message: outcome === 'completed' ? 'Pedal moved to the new owner' : 'Transfer declined' });
+  } catch (err) {
+    console.error('Error resolving a pedal transfer:', err);
+    res.status(500).json({ message: 'Failed to update the transfer' });
   } finally {
     client.release();
   }
