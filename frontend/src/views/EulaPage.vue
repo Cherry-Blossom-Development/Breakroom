@@ -67,9 +67,11 @@
         </li>
         <li>
           <strong>Membership follows the pedal.</strong> Membership belongs to the account that holds
-          the serial. If you sell or give away your pedal, contact us and we can move the serial to the
-          new owner's account; your account then loses membership, and the free limits apply again,
-          unless you hold another pedal, an invitation or a subscription.
+          the serial. If you sell or give away your pedal, transfer it to the new owner from My Pedals;
+          once they accept, the serial moves to their account. Your account then loses membership, and
+          the free limits apply again, unless you hold another pedal, an invitation or a subscription.
+          If you buy a pedal whose serial is already claimed, you can ask its owner to transfer it. If
+          the owner doesn't answer within 14 days, we may review the request and move the serial.
         </li>
         <li>
           <strong>Revocation.</strong> We may revoke membership for any violation of this Agreement.
