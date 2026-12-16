@@ -8,6 +8,8 @@ const { sendMail } = require('../utilities/aws-ses-email');
 const { getPlatform } = require('../utilities/platform');
 const { authCookieDomain } = require('../utilities/site');
 const { memberSql } = require('../utilities/greywire');
+const { canCreateRoom } = require('../utilities/roomAccess');
+const { hasPermission } = require('../middleware/checkPermission');
 const { getSystemEmail } = require('../utilities/systemEmail');
 const { getIO } = require('../utilities/socket');
 const { findIdentifierCollision } = require('../utilities/userIdentifiers');
@@ -655,25 +657,17 @@ router.get('/can/:permission', async (req, res) => {
 
     const userId = user.rows[0].id;
 
-    // Check permission via user_permissions or group_permissions
-    const result = await client.query(`
-      SELECT 1 FROM permissions p
-      WHERE p.name = $1 AND p.is_active = true AND (
-        EXISTS (
-          SELECT 1 FROM user_permissions up
-          WHERE up.permission_id = p.id AND up.user_id = $2
-        )
-        OR EXISTS (
-          SELECT 1 FROM group_permissions gp
-          JOIN user_groups ug ON ug.group_id = gp.group_id
-          WHERE gp.permission_id = p.id AND ug.user_id = $3
-        )
-      )
-    `, [permission, userId, userId]);
-
-    client.release();
-    console.log('Permission result for', permission, ':', result.rowCount > 0);
-    res.json({ has_permission: result.rowCount > 0 });
+    // On Greywire, members may create rooms without the permission (canCreateRoom)
+    let allowed;
+    try {
+      allowed = permission === 'create_room'
+        ? await canCreateRoom(client, userId, req.site)
+        : await hasPermission(client, permission, userId);
+    } finally {
+      client.release();
+    }
+    console.log('Permission result for', permission, ':', allowed);
+    res.json({ has_permission: allowed });
   } catch (err) {
     console.error('Permission check error:', err);
     res.json({ has_permission: false });

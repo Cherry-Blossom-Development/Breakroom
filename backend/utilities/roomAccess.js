@@ -1,5 +1,9 @@
+const { getClient } = require('./db');
+const { hasPermission } = require('../middleware/checkPermission');
+const { isMember } = require('./greywire');
+
 /**
- * Who may read and post in a chat room.
+ * Who may read and post in a chat room, and who may create one.
  *
  * Public rooms (no owner, or a site's default rooms) are open to everyone
  * signed in. Every other room, DMs included, needs an accepted membership
@@ -45,4 +49,35 @@ async function requireRoomAccess(client, roomId, userId, res) {
   return true;
 }
 
-module.exports = { checkRoomAccess, requireRoomAccess };
+/**
+ * Whether a user may create chat rooms on a site. Anyone with the
+ * create_room permission may, on either site. On Greywire, members (a claimed
+ * pedal or an admin's grant) may too, as an incentive to own a pedal
+ * (decided 2026-12-16). Guests are never members.
+ */
+async function canCreateRoom(client, userId, site) {
+  if (await hasPermission(client, 'create_room', userId)) return true;
+  return site === 'greywire' && (await isMember(client, userId));
+}
+
+/** Middleware for POST /rooms: 403 unless canCreateRoom. */
+async function requireCanCreateRoom(req, res, next) {
+  const client = await getClient();
+  try {
+    if (!(await canCreateRoom(client, req.user.id, req.site))) {
+      return res.status(403).json({
+        message: req.site === 'greywire'
+          ? 'Creating rooms is for Greywire members. Claim a pedal to become one.'
+          : 'Permission denied'
+      });
+    }
+    next();
+  } catch (err) {
+    console.error('Room creation check error:', err);
+    res.status(500).json({ message: 'Permission check failed' });
+  } finally {
+    client.release();
+  }
+}
+
+module.exports = { checkRoomAccess, requireRoomAccess, canCreateRoom, requireCanCreateRoom };

@@ -4,7 +4,6 @@ const jwt = require('jsonwebtoken');
 const multer = require('multer');
 const path = require('path');
 const { getClient } = require('../utilities/db');
-const { checkPermission } = require('../middleware/checkPermission');
 const { getIO, emitChatBadgeUpdates } = require('../utilities/socket');
 const { uploadToS3 } = require('../utilities/aws-s3');
 const { extractToken } = require('../utilities/auth');
@@ -13,7 +12,7 @@ const { sendToUsers } = require('../utilities/fcm');
 const { logCreation } = require('../utilities/creationLogger');
 const { isGreywireUser } = require('../utilities/greywire');
 const { isBlockedPair, isBlockedDm } = require('../utilities/blocks');
-const { requireRoomAccess } = require('../utilities/roomAccess');
+const { requireRoomAccess, requireCanCreateRoom } = require('../utilities/roomAccess');
 
 require('dotenv').config();
 
@@ -575,7 +574,7 @@ router.post('/rooms/:roomId/video', authenticateToken, videoUpload.single('video
 });
 
 // Create a new chat room
-router.post('/rooms', authenticateToken, checkPermission('create_room'), async (req, res) => {
+router.post('/rooms', authenticateToken, requireCanCreateRoom, async (req, res) => {
   const { name, description } = req.body;
 
   if (!name || name.trim().length === 0) {
