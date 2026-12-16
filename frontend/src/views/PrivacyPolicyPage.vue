@@ -2,7 +2,7 @@
   <section class="privacy-page page-container">
     <h1>Privacy Policy</h1>
     <p class="app-subtitle">{{ isGreywire ? 'Greywire Studio community — community.greywirestudio.com' : 'Prosaurus — Mobile Application' }}</p>
-    <p class="effective-date">Effective Date: {{ isGreywire ? 'December 11, 2026' : 'February 20, 2026' }}</p>
+    <p class="effective-date">Effective Date: {{ isGreywire ? 'December 11, 2026' : 'December 16, 2026' }}</p>
 
     <p v-if="isGreywire" class="intro">
       This Privacy Policy describes how Cherry Blossom Development LLC ("we," "us," or "our"),
@@ -96,6 +96,12 @@
           <strong>With Other Users:</strong> Content you post publicly (such as blog posts or gallery artwork
           shared via a public link) is visible to others as you intend. Your username and profile are visible
           to other registered users within the App.
+        </li>
+        <li v-else>
+          <strong>With Greywire Studio:</strong> Your account is shared with the Greywire Studio community
+          (community.greywirestudio.com), another service run by Cherry Blossom Development LLC. Your profile,
+          friends, direct messages, and Lyric Lab songs and lyrics are the same on both sites. Chat rooms,
+          recordings, and bands stay on the site where they were created.
         </li>
         <li>
           <strong>Service Providers:</strong> We work with trusted third-party vendors who assist us in

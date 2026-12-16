@@ -15,7 +15,7 @@
     </div>
     <h1>End User License Agreement</h1>
     <p class="app-subtitle">{{ isGreywire ? 'Greywire Studio community — community.greywirestudio.com' : 'Prosaurus — prosaurus.com' }}</p>
-    <p class="effective-date">Effective Date: {{ isGreywire ? 'December 11, 2026' : 'March 18, 2026' }}</p>
+    <p class="effective-date">Effective Date: {{ isGreywire ? 'December 11, 2026' : 'December 16, 2026' }}</p>
 
     <p class="intro">
       This End User License Agreement ("EULA" or "Agreement") is a legal agreement between you
@@ -95,6 +95,21 @@
         This Agreement covers your account on both sites. A subscription also covers your account on
         both sites. A suspension or termination applies to the
         whole account.
+      </p>
+    </div>
+
+    <div v-if="!isGreywire" class="section">
+      <h2>3. One Account for Prosaurus and Greywire Studio</h2>
+      <p>
+        Your account is shared with the Greywire Studio community (community.greywirestudio.com),
+        another service run by Cherry Blossom Development LLC. You sign in to both with the same
+        username and password, and your profile, friends, direct messages, and Lyric Lab songs and
+        lyrics are the same on both sites. Chat rooms, recordings and bands belong to the site where
+        they were created and are not shown on the other.
+      </p>
+      <p>
+        This Agreement covers your account on both sites. A subscription also covers your account on
+        both sites. A suspension or termination applies to the whole account.
       </p>
     </div>
 
@@ -347,8 +362,9 @@ import { user } from '@/stores/user.js'
 import { notificationStore } from '@/stores/notification.js'
 import { isGreywire } from '@/utilities/site.js'
 
-// Greywire adds two sections (membership, shared account) after section 2
-const n = (num) => (isGreywire ? num + 2 : num)
+// After section 2, Greywire adds two sections (membership, shared account)
+// and Prosaurus one (shared account)
+const n = (num) => (isGreywire ? num + 2 : num + 1)
 
 const showAcceptBanner = ref(false)
 const accepted = ref(false)
