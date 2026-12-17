@@ -501,6 +501,8 @@ router.post('/:id/comments', authenticateToken, async (req, res) => {
        WHERE ss.session_id = $1 AND bm.user_id != $2`,
       [req.params.id, req.user.id]
     );
+    const siteResult = await client.query('SELECT site FROM sessions WHERE id = $1', [req.params.id]);
+    const sessionSite = siteResult.rows[0]?.site;
     for (const { user_id: targetUserId } of notifyResult.rows) {
       const settingResult = await client.query(
         'SELECT notifications_enabled FROM user_settings WHERE user_id = $1',
@@ -518,7 +520,7 @@ router.post('/:id/comments', authenticateToken, async (req, res) => {
           sessionId: String(req.params.id),
           commenterHandle: req.user.handle,
           preview: content.substring(0, 100)
-        }).catch(() => {});
+        }, { site: sessionSite }).catch(() => {});
       }
     }
 

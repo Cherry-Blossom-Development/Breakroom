@@ -262,7 +262,7 @@ router.post('/:postId', authenticate, async (req, res) => {
           postId: String(postId),
           commenterHandle: req.user.username,
           preview: content.substring(0, 100)
-        }).catch(() => {});
+        }, { site: 'prosaurus' }).catch(() => {}); // blogs are Prosaurus only
       }
     }
 

@@ -842,12 +842,14 @@ router.post('/fcm-token', async (req, res) => {
 
   const client = await getClient();
   try {
-    // Upsert: insert or update to reassign the token to this user if it moved devices
+    // Upsert: insert or update to reassign the token to this user if it moved devices.
+    // The app is the site the request names (X-Site), so Greywire's app tokens
+    // only get Greywire's notifications (see utilities/fcm.js).
     await client.query(
-      `INSERT INTO user_fcm_tokens (user_id, fcm_token)
-       VALUES ($1, $2)
-       ON DUPLICATE KEY UPDATE user_id = $1, updated_at = CURRENT_TIMESTAMP`,
-      [userId, fcmToken]
+      `INSERT INTO user_fcm_tokens (user_id, fcm_token, app)
+       VALUES ($1, $2, $3)
+       ON DUPLICATE KEY UPDATE user_id = $1, app = $3, updated_at = CURRENT_TIMESTAMP`,
+      [userId, fcmToken, req.site]
     );
     res.json({ message: 'FCM token registered' });
   } catch (err) {

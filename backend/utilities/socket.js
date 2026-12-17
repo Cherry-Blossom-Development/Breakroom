@@ -1,7 +1,7 @@
 const jwt = require('jsonwebtoken');
 const { getClient } = require('./db');
 const { checkAndFilterContent, getActiveKeywords, matchesKeyword } = require('./contentFilter');
-const { sendToUsers } = require('./fcm');
+const { sendToUsers, chatPushOptions } = require('./fcm');
 const { logCreation } = require('./creationLogger');
 const { getSite } = require('./site');
 const { ensureGreywireUser } = require('./greywire');
@@ -299,8 +299,9 @@ const initializeSocket = (io) => {
 
             const mentionClient = await getClient();
             try {
-              const roomResult = await mentionClient.query('SELECT name FROM chat_rooms WHERE id = $1', [roomId]);
-              const roomName = roomResult.rows[0]?.name || 'Chat';
+              const roomResult = await mentionClient.query('SELECT name, type, site FROM chat_rooms WHERE id = $1', [roomId]);
+              const room = roomResult.rows[0] || {};
+              const roomName = room.name || 'Chat';
 
               const placeholders = handles.map((_, i) => `$${i + 1}`).join(',');
               const mentioned = await mentionClient.query(
@@ -329,7 +330,7 @@ const initializeSocket = (io) => {
                 roomName,
                 senderHandle: socket.user.handle,
                 message: excerpt
-              }).catch(() => {});
+              }, chatPushOptions(room)).catch(() => {});
             } finally {
               mentionClient.release();
             }
@@ -343,8 +344,8 @@ const initializeSocket = (io) => {
           try {
             const pushClient = await getClient();
             try {
-              const roomResult = await pushClient.query('SELECT name FROM chat_rooms WHERE id = $1', [roomId]);
-              const roomName = roomResult.rows[0]?.name || 'Chat';
+              const roomResult = await pushClient.query('SELECT name, type, site FROM chat_rooms WHERE id = $1', [roomId]);
+              const room = roomResult.rows[0] || {};
               const membersResult = await pushClient.query(
                 `SELECT user_id FROM users_rooms
                  WHERE room_id = $1 AND user_id != $2 AND accepted = TRUE AND notifications_muted = FALSE`,
@@ -355,10 +356,11 @@ const initializeSocket = (io) => {
                 sendToUsers(recipientIds, {
                   type: 'chat_message',
                   roomId: String(roomId),
-                  roomName,
+                  roomName: room.name || 'Chat',
+                  roomType: room.type || 'room',
                   senderHandle: messageData.handle,
                   message: messageData.message || 'Sent an attachment'
-                }).catch(err => console.error('FCM send failed:', err.message));
+                }, chatPushOptions(room)).catch(err => console.error('FCM send failed:', err.message));
               }
             } finally {
               pushClient.release();

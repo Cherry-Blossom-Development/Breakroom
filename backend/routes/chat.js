@@ -8,7 +8,7 @@ const { getIO, emitChatBadgeUpdates } = require('../utilities/socket');
 const { uploadToS3 } = require('../utilities/aws-s3');
 const { extractToken } = require('../utilities/auth');
 const { checkAndFilterContent } = require('../utilities/contentFilter');
-const { sendToUsers } = require('../utilities/fcm');
+const { sendToUsers, chatPushOptions } = require('../utilities/fcm');
 const { logCreation } = require('../utilities/creationLogger');
 const { isGreywireUser } = require('../utilities/greywire');
 const { isBlockedPair, isBlockedDm } = require('../utilities/blocks');
@@ -398,8 +398,8 @@ router.post('/rooms/:roomId/messages', authenticateToken, async (req, res) => {
     emitChatBadgeUpdates(roomId, req.user.id);
 
     // Push notification to room members who are offline
-    const roomResult = await client.query('SELECT name FROM chat_rooms WHERE id = $1', [roomId]);
-    const roomName = roomResult.rows[0]?.name || 'Chat';
+    const roomResult = await client.query('SELECT name, type, site FROM chat_rooms WHERE id = $1', [roomId]);
+    const room = roomResult.rows[0] || {};
     const membersResult = await client.query(
       `SELECT user_id FROM users_rooms
        WHERE room_id = $1 AND user_id != $2 AND accepted = TRUE AND notifications_muted = FALSE`,
@@ -409,10 +409,11 @@ router.post('/rooms/:roomId/messages', authenticateToken, async (req, res) => {
     sendToUsers(recipientIds, {
       type: 'chat_message',
       roomId: String(roomId),
-      roomName,
+      roomName: room.name || 'Chat',
+      roomType: room.type || 'room',
       senderHandle: messageData.handle,
       message: messageData.message || 'Sent an attachment'
-    }).catch(() => {});
+    }, chatPushOptions(room)).catch(() => {});
 
     res.status(201).json({ message: messageData });
   } catch (err) {

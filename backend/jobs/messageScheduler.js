@@ -2,7 +2,7 @@ const { getClient } = require('../utilities/db');
 const { emitToUser, getIO } = require('../utilities/socket');
 const { logCreation } = require('../utilities/creationLogger');
 const { checkAndFilterContent } = require('../utilities/contentFilter');
-const { sendToUsers } = require('../utilities/fcm');
+const { sendToUsers, chatPushOptions } = require('../utilities/fcm');
 
 const TICK_MS = 60 * 1000;
 
@@ -55,7 +55,7 @@ async function deliverDueMessages() {
   try {
     const toDo = await client.query(
       `SELECT scm.id, scm.user_id, scm.room_id, scm.message_text, scm.indicator_text,
-              u.handle, cr.name AS room_name
+              u.handle, cr.name AS room_name, cr.type AS room_type, cr.site AS room_site
        FROM scheduled_chat_messages scm
        JOIN users u ON u.id = scm.user_id
        JOIN chat_rooms cr ON cr.id = scm.room_id
@@ -117,9 +117,10 @@ async function deliverDueMessages() {
           type: 'chat_message',
           roomId: String(msg.room_id),
           roomName: msg.room_name,
+          roomType: msg.room_type,
           senderHandle: msg.handle,
           message: body
-        }).catch(() => {});
+        }, chatPushOptions({ type: msg.room_type, site: msg.room_site })).catch(() => {});
 
         console.log(`[Scheduler] Delivered message ${msg.id} to #${msg.room_name}`);
       } catch (sendErr) {

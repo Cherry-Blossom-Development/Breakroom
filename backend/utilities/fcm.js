@@ -25,38 +25,90 @@ function getAdminApp() {
   return adminApp;
 }
 
+// Settings in user_settings that may gate a push, on top of the master
+// notifications_enabled switch. No row means everything is on.
+const SETTINGS = ['notify_chat_messages', 'notify_friend_requests', 'notify_blog_comments'];
+
+// Fallback title per app, for payload types without a title of their own.
+const APP_TITLES = {
+  prosaurus: 'Breakroom',
+  greywire: 'Greywire Studio',
+};
+
+/**
+ * sendToUsers options for a chat message in a room (a chat_rooms row with
+ * type and site): a room's messages go to its site's app, a DM's to both, and
+ * only to users with chat notifications on.
+ */
+function chatPushOptions(room) {
+  return {
+    site: room && room.type !== 'dm' ? room.site : undefined,
+    setting: 'notify_chat_messages',
+  };
+}
+
 /**
  * Send an FCM data message to all registered devices for a single user.
  * @param {number} userId
  * @param {Object} payload  key/value pairs (all values will be coerced to strings)
+ * @param {Object} [options]  see sendToUsers
  */
-async function sendToUser(userId, payload) {
-  return sendToUsers([userId], payload);
+async function sendToUser(userId, payload, options) {
+  return sendToUsers([userId], payload, options);
 }
 
 /**
- * Send an FCM data message to all registered devices for a list of users.
+ * Send an FCM data message to the registered devices of a list of users.
+ * Users who turned notifications off (notifications_enabled) get nothing.
  * @param {number[]} userIds
  * @param {Object} payload
+ * @param {Object} [options]
+ * @param {string} [options.site]  'prosaurus' or 'greywire': send only to that
+ *   app's devices. Leave it out for something both sites share (DMs, friend
+ *   requests), which goes to every app the user has.
+ * @param {string} [options.setting]  a user_settings column (see SETTINGS)
+ *   that must also be on.
  */
-async function sendToUsers(userIds, payload) {
+async function sendToUsers(userIds, payload, { site, setting } = {}) {
   if (!userIds || userIds.length === 0) return;
+  if (setting && !SETTINGS.includes(setting)) {
+    throw new Error(`Unknown notification setting: ${setting}`);
+  }
 
   const client = await getClient();
-  let tokens;
+  let rows;
   try {
+    const params = [...userIds];
     const placeholders = userIds.map((_, i) => `$${i + 1}`).join(', ');
+    let siteClause = '';
+    if (site) {
+      params.push(site);
+      siteClause = `AND t.app = $${params.length}`;
+    }
+    const settingClause = setting ? `AND COALESCE(s.${setting}, TRUE)` : '';
     const result = await client.query(
-      `SELECT fcm_token FROM user_fcm_tokens WHERE user_id IN (${placeholders})`,
-      userIds
+      `SELECT t.fcm_token, t.app
+       FROM user_fcm_tokens t
+       LEFT JOIN user_settings s ON s.user_id = t.user_id
+       WHERE t.user_id IN (${placeholders})
+         AND COALESCE(s.notifications_enabled, TRUE)
+         ${settingClause}
+         ${siteClause}`,
+      params
     );
-    tokens = result.rows.map(r => r.fcm_token);
+    rows = result.rows;
   } finally {
     client.release();
   }
 
-  if (tokens.length === 0) return;
-  await sendToTokens(tokens, payload);
+  // One send per app, so each gets its own title
+  const byApp = {};
+  for (const { fcm_token, app } of rows) {
+    (byApp[app] = byApp[app] || []).push(fcm_token);
+  }
+  for (const [app, tokens] of Object.entries(byApp)) {
+    await sendToTokens(tokens, payload, app);
+  }
 }
 
 /**
@@ -64,8 +116,9 @@ async function sendToUsers(userIds, payload) {
  * Stale tokens (registration-token-not-registered) are pruned automatically.
  * @param {string[]} tokens
  * @param {Object} payload
+ * @param {string} [app]  the app the tokens belong to, for the fallback title
  */
-async function sendToTokens(tokens, payload) {
+async function sendToTokens(tokens, payload, app = 'prosaurus') {
   if (!tokens || tokens.length === 0) return;
 
   try {
@@ -85,24 +138,28 @@ async function sendToTokens(tokens, payload) {
     const messaging = require('firebase-admin').messaging();
 
     // Build notification title and body based on payload type
-    let title = 'Breakroom';
+    let title = APP_TITLES[app] || APP_TITLES.prosaurus;
     let body = 'You have a new notification';
 
     if (data.type === 'chat_message') {
-      title = data.roomName || 'Chat';
+      // A DM's room name is internal (dm_<id>_<id>), so title it with the sender
+      title = data.roomType === 'dm' ? data.senderHandle : (data.roomName || 'Chat');
       body = `${data.senderHandle}: ${data.message}`;
     } else if (data.type === 'friend_request') {
       title = 'Friend Request';
       body = `${data.senderHandle} sent you a friend request`;
     } else if (data.type === 'blog_comment') {
       title = 'New Comment';
-      body = `${data.commenterHandle}: ${data.comment}`;
+      body = `${data.commenterHandle}: ${data.preview}`;
     } else if (data.type === 'chat_mention') {
       title = `Mentioned in ${data.roomName || 'Chat'}`;
       body = `${data.senderHandle}: ${data.message}`;
     } else if (data.type === 'band_invite') {
       title = 'Band Invite';
       body = `${data.inviterName} invited you to join ${data.bandName}`;
+    } else if (data.type === 'shortlist_comment') {
+      title = 'New Comment';
+      body = `${data.commenterHandle}: ${data.preview}`;
     }
 
     // Include both notification (for iOS background) and data payload
@@ -152,4 +209,4 @@ async function sendToTokens(tokens, payload) {
   }
 }
 
-module.exports = { sendToUser, sendToUsers };
+module.exports = { sendToUser, sendToUsers, chatPushOptions };

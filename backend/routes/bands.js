@@ -448,7 +448,7 @@ async function inviteExistingUserToBand(client, { bandId, targetUser, inviterId 
     type: 'band_invite',
     bandName,
     inviterName
-  }).catch(err => console.error('Error sending band invite push:', err));
+  }, { site: bandSite }).catch(err => console.error('Error sending band invite push:', err));
 
   return { ok: true };
 }
