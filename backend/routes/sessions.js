@@ -441,7 +441,7 @@ router.get('/:id/comments', authenticateToken, async (req, res) => {
 
 // POST /api/sessions/:id/comments — post a comment (or a one-level-deep reply via
 // parent_id). Notifies other active members of any band whose shortlist includes this
-// session.
+// session, and on Greywire the person replied to and the session's uploader.
 router.post('/:id/comments', authenticateToken, async (req, res) => {
   const { content, parent_id } = req.body || {};
   if (!content || !content.trim()) return res.status(400).json({ message: 'Comment content is required' });
@@ -453,12 +453,14 @@ router.post('/:id/comments', authenticateToken, async (req, res) => {
       return res.status(404).json({ message: 'Session not found' });
     }
 
+    let parentAuthorId = null;
     if (parent_id) {
       const parentCheck = await client.query(
-        'SELECT id FROM session_comments WHERE id = $1 AND session_id = $2 AND is_deleted = 0',
+        'SELECT id, user_id FROM session_comments WHERE id = $1 AND session_id = $2 AND is_deleted = 0',
         [parent_id, req.params.id]
       );
       if (parentCheck.rowCount === 0) return res.status(400).json({ message: 'Parent comment not found' });
+      parentAuthorId = Number(parentCheck.rows[0].user_id);
     }
 
     const insertResult = await client.query(
@@ -501,8 +503,9 @@ router.post('/:id/comments', authenticateToken, async (req, res) => {
        WHERE ss.session_id = $1 AND bm.user_id != $2`,
       [req.params.id, req.user.id]
     );
-    const siteResult = await client.query('SELECT site FROM sessions WHERE id = $1', [req.params.id]);
-    const sessionSite = siteResult.rows[0]?.site;
+    const sessionResult = await client.query('SELECT site, user_id FROM sessions WHERE id = $1', [req.params.id]);
+    const { site: sessionSite, user_id: uploaderId } = sessionResult.rows[0] || {};
+    const shortlistIds = new Set(notifyResult.rows.map(r => Number(r.user_id)));
     for (const { user_id: targetUserId } of notifyResult.rows) {
       const settingResult = await client.query(
         'SELECT notifications_enabled FROM user_settings WHERE user_id = $1',
@@ -521,6 +524,33 @@ router.post('/:id/comments', authenticateToken, async (req, res) => {
           commenterHandle: req.user.handle,
           preview: content.substring(0, 100)
         }, { site: sessionSite }).catch(() => {});
+      }
+    }
+
+    // On Greywire, where every session has comments (not only shortlisted
+    // ones), also tell the person replied to and the session's uploader, if
+    // they want notices about comments on their content. Nobody gets two:
+    // the reply notice wins over the uploader's, and both skip anyone already
+    // told above as a shortlist member.
+    if (sessionSite === 'greywire') {
+      const preview = content.substring(0, 100);
+      const notified = new Set([Number(req.user.id), ...shortlistIds]);
+      const targets = [];
+      if (parentAuthorId && !notified.has(parentAuthorId)) {
+        targets.push({ userId: parentAuthorId, reply: true });
+        notified.add(parentAuthorId);
+      }
+      if (uploaderId && !notified.has(Number(uploaderId))) {
+        targets.push({ userId: uploaderId, reply: false });
+      }
+      for (const { userId, reply } of targets) {
+        sendToUser(userId, {
+          type: 'session_comment',
+          sessionId: String(req.params.id),
+          commenterHandle: req.user.handle,
+          preview,
+          reply: reply ? 'true' : 'false'
+        }, { site: sessionSite, setting: 'notify_blog_comments' }).catch(() => {});
       }
     }
 

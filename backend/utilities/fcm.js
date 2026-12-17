@@ -160,6 +160,10 @@ async function sendToTokens(tokens, payload, app = 'prosaurus') {
     } else if (data.type === 'shortlist_comment') {
       title = 'New Comment';
       body = `${data.commenterHandle}: ${data.preview}`;
+    } else if (data.type === 'session_comment') {
+      // On your session, or a reply to your comment on any session
+      title = data.reply === 'true' ? 'New Reply' : 'New Comment';
+      body = `${data.commenterHandle}: ${data.preview}`;
     }
 
     // Include both notification (for iOS background) and data payload
