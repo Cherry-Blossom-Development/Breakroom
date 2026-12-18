@@ -25,6 +25,20 @@ function resolveRange(key) {
   return RANGES[key] || RANGES['30d'];
 }
 
+// ?site=prosaurus|greywire narrows a report to one site; anything else
+// (including no value) means both. Returns a fixed SQL fragment for the given
+// column: the value only ever selects a key of SITE_FILTERS, never gets
+// interpolated itself.
+const SITE_FILTERS = {
+  prosaurus: "= 'prosaurus'",
+  greywire: "= 'greywire'",
+};
+
+function siteFilter(key, column) {
+  const condition = SITE_FILTERS[key];
+  return condition ? `AND ${column} ${condition}` : '';
+}
+
 // Feature-usage registry. Each key is one "major feature" a member can use,
 // fired once per browser session per feature by the frontend router (see
 // frontend/src/router/index.js). `monetized: true` marks features that lead
@@ -156,8 +170,8 @@ router.post('/visit', async (req, res) => {
   try {
     const userId = await resolveUserId(req, client);
     await client.query(
-      'INSERT INTO analytics_visits (visitor_id, user_id, platform) VALUES ($1, $2, $3)',
-      [visitorId, userId, platform]
+      'INSERT INTO analytics_visits (visitor_id, user_id, platform, site) VALUES ($1, $2, $3, $4)',
+      [visitorId, userId, platform, req.site]
     );
     res.status(201).json({ message: 'Visit recorded' });
   } catch (err) {
@@ -192,8 +206,8 @@ router.post('/feature', async (req, res) => {
   try {
     const userId = await resolveUserId(req, client);
     await client.query(
-      'INSERT INTO analytics_feature_usage (feature, visitor_id, user_id, platform) VALUES ($1, $2, $3, $4)',
-      [feature, visitorId, userId, platform]
+      'INSERT INTO analytics_feature_usage (feature, visitor_id, user_id, platform, site) VALUES ($1, $2, $3, $4, $5)',
+      [feature, visitorId, userId, platform, req.site]
     );
     res.status(201).json({ message: 'Feature usage recorded' });
   } catch (err) {
@@ -240,13 +254,14 @@ router.post('/marketing-pageview', async (req, res) => {
 });
 
 /**
- * GET /api/analytics/summary?range=today|7d|30d|year
+ * GET /api/analytics/summary?range=today|7d|30d|year&site=prosaurus|greywire
  * Marketing-only. Totals for visits, logins, and signups over the given
- * range (defaults to 30d), each broken down by platform. Internal users
- * are excluded.
+ * range (defaults to 30d), each broken down by platform, for one site or
+ * (with no site) both. Internal users are excluded.
  */
 router.get('/summary', authenticate, checkPermission('marketing_access'), async (req, res) => {
   const range = resolveRange(req.query.range);
+  const site = req.query.site;
   const client = await getClient();
   try {
     const visitsResult = await client.query(`
@@ -255,6 +270,7 @@ router.get('/summary', authenticate, checkPermission('marketing_access'), async 
       LEFT JOIN users u ON u.id = v.user_id
       WHERE v.created_at >= ${range.sql}
         AND (v.user_id IS NULL OR u.is_internal = FALSE)
+        ${siteFilter(site, 'v.site')}
       GROUP BY v.platform
     `);
 
@@ -264,6 +280,7 @@ router.get('/summary', authenticate, checkPermission('marketing_access'), async 
       JOIN users u ON u.id = l.user_id
       WHERE l.created_at >= ${range.sql}
         AND u.is_internal = FALSE
+        ${siteFilter(site, 'l.site')}
       GROUP BY l.platform
     `);
 
@@ -272,6 +289,7 @@ router.get('/summary', authenticate, checkPermission('marketing_access'), async 
       FROM users
       WHERE created_at >= ${range.sql}
         AND is_internal = FALSE
+        ${siteFilter(site, 'signup_site')}
       GROUP BY signup_platform
     `);
 
@@ -289,13 +307,14 @@ router.get('/summary', authenticate, checkPermission('marketing_access'), async 
 });
 
 /**
- * GET /api/analytics/daily?range=today|7d|30d|year
+ * GET /api/analytics/daily?range=today|7d|30d|year&site=prosaurus|greywire
  * Marketing-only. One row per day covering the given range (defaults to
- * 30d): visit count (+ unique visitors), login count, signup count.
- * Internal users are excluded.
+ * 30d): visit count (+ unique visitors), login count, signup count, for one
+ * site or (with no site) both. Internal users are excluded.
  */
 router.get('/daily', authenticate, checkPermission('marketing_access'), async (req, res) => {
   const { days } = resolveRange(req.query.range);
+  const site = req.query.site;
   const lookback = days - 1;
   const client = await getClient();
   try {
@@ -305,6 +324,7 @@ router.get('/daily', authenticate, checkPermission('marketing_access'), async (r
       LEFT JOIN users u ON u.id = v.user_id
       WHERE v.created_at >= CURDATE() - INTERVAL ${lookback} DAY
         AND (v.user_id IS NULL OR u.is_internal = FALSE)
+        ${siteFilter(site, 'v.site')}
       GROUP BY DATE(v.created_at)
     `);
 
@@ -314,6 +334,7 @@ router.get('/daily', authenticate, checkPermission('marketing_access'), async (r
       JOIN users u ON u.id = l.user_id
       WHERE l.created_at >= CURDATE() - INTERVAL ${lookback} DAY
         AND u.is_internal = FALSE
+        ${siteFilter(site, 'l.site')}
       GROUP BY DATE(l.created_at)
     `);
 
@@ -322,6 +343,7 @@ router.get('/daily', authenticate, checkPermission('marketing_access'), async (r
       FROM users
       WHERE created_at >= CURDATE() - INTERVAL ${lookback} DAY
         AND is_internal = FALSE
+        ${siteFilter(site, 'signup_site')}
       GROUP BY DATE(created_at)
     `);
 
@@ -362,7 +384,8 @@ router.get('/daily', authenticate, checkPermission('marketing_access'), async (r
  * Marketing-only. Usage totals per major feature over the given range
  * (defaults to 30d). Every known feature is included even with zero usage,
  * so the frontend doesn't have to reconcile against the FEATURES registry
- * itself. Internal users are excluded.
+ * itself. ?site= narrows it to one site, as in /summary. Internal users are
+ * excluded.
  */
 router.get('/features', authenticate, checkPermission('marketing_access'), async (req, res) => {
   const range = resolveRange(req.query.range);
@@ -374,6 +397,7 @@ router.get('/features', authenticate, checkPermission('marketing_access'), async
       LEFT JOIN users u ON u.id = f.user_id
       WHERE f.created_at >= ${range.sql}
         AND (f.user_id IS NULL OR u.is_internal = FALSE)
+        ${siteFilter(req.query.site, 'f.site')}
       GROUP BY f.feature
     `);
 

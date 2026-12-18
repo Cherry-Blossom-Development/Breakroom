@@ -6,9 +6,11 @@ const { ensureGreywireUser } = require('../utilities/greywire');
 const SECRET_KEY = process.env.SECRET_KEY;
 
 // API paths on the Greywire site that anyone can reach, signed in or not:
-// signing in and up, membership and claiming, the EULA, and public share links.
+// signing in and up, membership and claiming, the EULA, public share links,
+// and recording analytics events (the reports still need marketing_access).
 const OPEN_PATHS = [
   /^\/api\/auth\//,
+  /^\/api\/analytics\/(visit|feature|marketing-pageview)$/,
   /^\/api\/greywire\//,
   /^\/api\/eula\//,
   /^\/api\/uploads\//,

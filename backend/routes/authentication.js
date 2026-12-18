@@ -536,8 +536,8 @@ router.post('/login', async (req, res) => {
         const userId = user.rows[0].id;
 
         await client.query(
-          'INSERT INTO analytics_logins (user_id, platform) VALUES ($1, $2)',
-          [userId, getPlatform(req)]
+          'INSERT INTO analytics_logins (user_id, platform, site) VALUES ($1, $2, $3)',
+          [userId, getPlatform(req), req.site]
         );
 
         const eulaType = await client.query(
