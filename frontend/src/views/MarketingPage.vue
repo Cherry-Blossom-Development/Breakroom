@@ -16,6 +16,17 @@ const rangeDefs = [
 const selectedRange = ref('30d')
 const selectedRangeLabel = computed(() => rangeDefs.find(r => r.key === selectedRange.value)?.label || '')
 
+// Which site's numbers to show: one backend serves Prosaurus and Greywire
+// Studio (backend/routes/analytics.js, ?site=). Site is recorded from
+// 2026-12-18; earlier events all count as Prosaurus.
+const siteDefs = [
+  { key: 'all', label: 'Both sites' },
+  { key: 'prosaurus', label: 'Prosaurus' },
+  { key: 'greywire', label: 'Greywire Studio' },
+]
+const siteQuery = (site) => (site === 'all' ? '' : `&site=${site}`)
+const selectedSite = ref('all')
+
 const statsCollapsed = ref(false)
 const marketingCollapsed = ref(false)
 const featureCollapsed = ref(false)
@@ -42,8 +53,8 @@ async function loadAnalytics() {
   try {
     const range = selectedRange.value
     const [summaryRes, dailyRes] = await Promise.all([
-      fetch(`/api/analytics/summary?range=${range}`, { credentials: 'include' }),
-      fetch(`/api/analytics/daily?range=${range}`, { credentials: 'include' }),
+      fetch(`/api/analytics/summary?range=${range}${siteQuery(selectedSite.value)}`, { credentials: 'include' }),
+      fetch(`/api/analytics/daily?range=${range}${siteQuery(selectedSite.value)}`, { credentials: 'include' }),
     ])
     if (!summaryRes.ok || !dailyRes.ok) throw new Error('Failed to load analytics')
     summary.value = await summaryRes.json()
@@ -59,7 +70,7 @@ async function loadAnalytics() {
 }
 
 onMounted(loadAnalytics)
-watch(selectedRange, loadAnalytics)
+watch([selectedRange, selectedSite], loadAnalytics)
 
 // --- Feature usage ---------------------------------------------------------
 // Independent range picker from Basic Stats -- this is its own dashboard
@@ -68,6 +79,7 @@ watch(selectedRange, loadAnalytics)
 
 const featureRange = ref('30d')
 const featureRangeLabel = computed(() => rangeDefs.find(r => r.key === featureRange.value)?.label || '')
+const featureSite = ref('all')
 const featureInitialLoading = ref(true)
 const featureRefreshing = ref(false)
 const featureError = ref('')
@@ -79,7 +91,7 @@ async function loadFeatureUsage() {
   else featureRefreshing.value = true
   featureError.value = ''
   try {
-    const res = await fetch(`/api/analytics/features?range=${featureRange.value}`, { credentials: 'include' })
+    const res = await fetch(`/api/analytics/features?range=${featureRange.value}${siteQuery(featureSite.value)}`, { credentials: 'include' })
     if (!res.ok) throw new Error('Failed to load feature usage')
     const data = await res.json()
     features.value = data.features || []
@@ -92,7 +104,7 @@ async function loadFeatureUsage() {
 }
 
 onMounted(loadFeatureUsage)
-watch(featureRange, loadFeatureUsage)
+watch([featureRange, featureSite], loadFeatureUsage)
 
 const featureMax = computed(() => Math.max(1, ...features.value.map(f => f.total)))
 
@@ -392,6 +404,10 @@ const tooltipStyle = computed(() => {
             <select id="range-select" v-model="selectedRange">
               <option v-for="r in rangeDefs" :key="r.key" :value="r.key">{{ r.label }}</option>
             </select>
+            <label for="site-select">Site</label>
+            <select id="site-select" v-model="selectedSite">
+              <option v-for="s in siteDefs" :key="s.key" :value="s.key">{{ s.label }}</option>
+            </select>
           </div>
           <button
             type="button"
@@ -688,6 +704,10 @@ const tooltipStyle = computed(() => {
             <label for="feature-range-select">Time range</label>
             <select id="feature-range-select" v-model="featureRange">
               <option v-for="r in rangeDefs" :key="r.key" :value="r.key">{{ r.label }}</option>
+            </select>
+            <label for="feature-site-select">Site</label>
+            <select id="feature-site-select" v-model="featureSite">
+              <option v-for="s in siteDefs" :key="s.key" :value="s.key">{{ s.label }}</option>
             </select>
           </div>
           <button
