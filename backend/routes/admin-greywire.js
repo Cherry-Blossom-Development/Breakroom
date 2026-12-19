@@ -409,4 +409,166 @@ router.post('/transfers/:id/:action', async (req, res) => {
   }
 });
 
+// --- Pedal catalog (migration 101): what the apps show on Home ---
+
+const CATALOG_FIELDS = {
+  slug: 40, name: 50, type: 80, blurb: 500, status: 30,
+};
+
+/**
+ * Checks a catalog entry's fields. With partial, only the fields present are
+ * checked (for PATCH). Returns { values } or { error }.
+ */
+function catalogValues(body, partial) {
+  const values = {};
+  for (const [field, max] of Object.entries(CATALOG_FIELDS)) {
+    if (body?.[field] === undefined) {
+      if (!partial && (field === 'slug' || field === 'name' || field === 'type')) {
+        return { error: `${field[0].toUpperCase()}${field.slice(1)} is required` };
+      }
+      continue;
+    }
+    const value = String(body[field] ?? '').trim();
+    if ((field === 'slug' || field === 'name' || field === 'type') && !value) {
+      return { error: `${field[0].toUpperCase()}${field.slice(1)} is required` };
+    }
+    if (value.length > max) return { error: `${field[0].toUpperCase()}${field.slice(1)} is ${max} characters at most` };
+    if (field === 'slug' && !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(value)) {
+      return { error: 'Slug is lowercase letters, digits and dashes, e.g. tap-changer' };
+    }
+    values[field] = value;
+  }
+  if (body?.tier !== undefined) {
+    if (body.tier !== 'main' && body.tier !== 'upcoming') return { error: "Tier is 'main' or 'upcoming'" };
+    values.tier = body.tier;
+  }
+  if (body?.visible !== undefined) values.visible = !!body.visible;
+  return { values };
+}
+
+/**
+ * GET /api/admin/greywire/catalog
+ * Every catalog entry, hidden ones too, in order.
+ */
+router.get('/catalog', async (req, res) => {
+  const client = await getClient();
+  try {
+    const result = await client.query(
+      `SELECT id, slug, name, type, blurb, status, tier, sort_order, visible, updated_at
+       FROM greywire_catalog ORDER BY sort_order, id`
+    );
+    res.json({ pedals: result.rows.map(p => ({ ...p, visible: !!p.visible })) });
+  } catch (err) {
+    console.error('Error loading Greywire catalog:', err);
+    res.status(500).json({ message: 'Failed to load the catalog' });
+  } finally {
+    client.release();
+  }
+});
+
+/**
+ * POST /api/admin/greywire/catalog  { slug, name, type, blurb?, status?, tier?, visible? }
+ * Adds a pedal at the end of the list. 409 if the slug is taken.
+ */
+router.post('/catalog', async (req, res) => {
+  const { values, error } = catalogValues(req.body, false);
+  if (error) return res.status(400).json({ message: error });
+  const client = await getClient();
+  try {
+    const last = await client.query('SELECT COALESCE(MAX(sort_order), 0) AS last FROM greywire_catalog');
+    const result = await client.query(
+      `INSERT INTO greywire_catalog (slug, name, type, blurb, status, tier, sort_order, visible)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [values.slug, values.name, values.type, values.blurb ?? '', values.status ?? '',
+       values.tier ?? 'upcoming', Number(last.rows[0].last) + 1, values.visible ?? true]
+    );
+    res.status(201).json({ id: result.insertId, message: 'Pedal added' });
+  } catch (err) {
+    if (err.code === 'ER_DUP_ENTRY') return res.status(409).json({ message: `The slug "${values.slug}" is taken` });
+    console.error('Error adding to the Greywire catalog:', err);
+    res.status(500).json({ message: 'Failed to add the pedal' });
+  } finally {
+    client.release();
+  }
+});
+
+/**
+ * PUT /api/admin/greywire/catalog/order  { ids: [...] }
+ * Sets the order: every entry's id, first to last.
+ */
+router.put('/catalog/order', async (req, res) => {
+  const ids = req.body?.ids;
+  if (!Array.isArray(ids) || ids.some(id => !Number.isInteger(id))) {
+    return res.status(400).json({ message: 'ids is a list of catalog ids' });
+  }
+  const client = await getClient();
+  try {
+    await client.beginTransaction();
+    const all = await client.query('SELECT id FROM greywire_catalog FOR UPDATE');
+    const known = new Set(all.rows.map(r => r.id));
+    if (ids.length !== known.size || new Set(ids).size !== ids.length || ids.some(id => !known.has(id))) {
+      await client.rollback();
+      return res.status(400).json({ message: 'List every catalog entry once' });
+    }
+    for (let i = 0; i < ids.length; i++) {
+      await client.query('UPDATE greywire_catalog SET sort_order = $1 WHERE id = $2', [i + 1, ids[i]]);
+    }
+    await client.commit();
+    res.json({ message: 'Order saved' });
+  } catch (err) {
+    await client.rollback().catch(() => {});
+    console.error('Error ordering the Greywire catalog:', err);
+    res.status(500).json({ message: 'Failed to save the order' });
+  } finally {
+    client.release();
+  }
+});
+
+/**
+ * PATCH /api/admin/greywire/catalog/:id  { slug?, name?, type?, blurb?, status?, tier?, visible? }
+ * Changes the fields sent. Changing a slug loses its illustration in apps
+ * that already shipped with the old one.
+ */
+router.patch('/catalog/:id', async (req, res) => {
+  const { values, error } = catalogValues(req.body, true);
+  if (error) return res.status(400).json({ message: error });
+  const fields = Object.keys(values);
+  if (fields.length === 0) return res.status(400).json({ message: 'Nothing to change' });
+  const client = await getClient();
+  try {
+    const result = await client.query(
+      `UPDATE greywire_catalog SET ${fields.map((f, i) => `${f} = $${i + 1}`).join(', ')}
+       WHERE id = $${fields.length + 1}`,
+      [...fields.map(f => values[f]), req.params.id]
+    );
+    if (result.rowCount === 0) return res.status(404).json({ message: 'Pedal not found' });
+    res.json({ message: 'Pedal saved' });
+  } catch (err) {
+    if (err.code === 'ER_DUP_ENTRY') return res.status(409).json({ message: `The slug "${values.slug}" is taken` });
+    console.error('Error saving a Greywire catalog entry:', err);
+    res.status(500).json({ message: 'Failed to save the pedal' });
+  } finally {
+    client.release();
+  }
+});
+
+/**
+ * DELETE /api/admin/greywire/catalog/:id
+ * Removes a catalog entry (registered pedals aren't affected). To take a
+ * pedal off the apps for now, hide it instead.
+ */
+router.delete('/catalog/:id', async (req, res) => {
+  const client = await getClient();
+  try {
+    const result = await client.query('DELETE FROM greywire_catalog WHERE id = $1', [req.params.id]);
+    if (result.rowCount === 0) return res.status(404).json({ message: 'Pedal not found' });
+    res.json({ message: 'Pedal removed' });
+  } catch (err) {
+    console.error('Error removing a Greywire catalog entry:', err);
+    res.status(500).json({ message: 'Failed to remove the pedal' });
+  } finally {
+    client.release();
+  }
+});
+
 module.exports = router;

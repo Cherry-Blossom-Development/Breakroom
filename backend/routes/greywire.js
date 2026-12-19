@@ -47,6 +47,29 @@ function recentFailures(userId) {
 }
 
 /**
+ * GET /api/greywire/catalog
+ * The Linework pedals for the apps' Home (migration 101), in order, hidden
+ * ones left out: { pedals: [{ id, slug, name, type, blurb, status, tier }] },
+ * tier being 'main' or 'upcoming'. Public, no sign-in needed.
+ */
+router.get('/catalog', async (req, res) => {
+  const client = await getClient();
+  try {
+    const result = await client.query(
+      `SELECT id, slug, name, type, blurb, status, tier
+       FROM greywire_catalog WHERE visible = TRUE
+       ORDER BY sort_order, id`
+    );
+    res.json({ pedals: result.rows });
+  } catch (err) {
+    console.error('Error loading Greywire catalog:', err);
+    res.status(500).json({ message: 'Failed to load the pedal catalog' });
+  } finally {
+    client.release();
+  }
+});
+
+/**
  * GET /api/greywire/membership
  * The current user's membership: { member, grantedAt, pedals: [...] }.
  */
