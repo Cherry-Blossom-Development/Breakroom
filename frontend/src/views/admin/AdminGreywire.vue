@@ -3,7 +3,7 @@
     <h1>Greywire Membership</h1>
     <p class="page-subtitle">
       Members either claimed a registered pedal's serial or were
-      granted access here by hand.
+      granted access here by hand. The pedal catalog the apps show is below.
     </p>
 
     <!-- Register pedals -->
@@ -174,6 +174,9 @@
       </div>
     </div>
 
+    <!-- What the apps show on Home -->
+    <GreywireCatalogAdmin />
+
     <!-- greywirestudio.com Your Opinion surveys -->
     <GreywireSurveyResults />
   </section>
@@ -182,6 +185,7 @@
 <script setup>
 import { ref, computed } from 'vue'
 import GreywireSurveyResults from '@/components/GreywireSurveyResults.vue'
+import GreywireCatalogAdmin from '@/components/GreywireCatalogAdmin.vue'
 
 const pedals = ref([])
 const loadingPedals = ref(true)
