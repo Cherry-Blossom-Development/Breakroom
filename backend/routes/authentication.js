@@ -499,14 +499,10 @@ function hashPasswordWithSalt(password, salt) {
 }
 
 router.post('/login', async (req, res) => {
-  console.log('Login route HIT');
   let client;
   try {
-    console.log('Parsing body...');
-    console.log('Request body:', req.body);
-
+    // Never log req.body here: it holds the password in plain text.
     client = await getClient();
-    console.log('Connected to DB');
 
     // Support both 'handle' (legacy) and 'usernameOrEmail' (current). Matches
     // against handle, primary email, or alternate email in one shot -- all three
