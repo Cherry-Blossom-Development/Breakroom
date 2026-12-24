@@ -1211,7 +1211,12 @@ router.get('/dms', authenticateToken, async (req, res) => {
                WHERE cm.room_id = cr.id
                  AND cm.is_hidden = false
                  AND cm.created_at > COALESCE(ur.last_read_at, '1970-01-01 00:00:00')) AS unread_count,
-              (SELECT cm2.message
+              (SELECT CASE
+                        WHEN TRIM(COALESCE(cm2.message, '')) <> '' THEN cm2.message
+                        WHEN cm2.image_path IS NOT NULL THEN 'sent an image'
+                        WHEN cm2.video_path IS NOT NULL THEN 'sent a video'
+                        ELSE cm2.message
+                      END
                FROM chat_messages cm2
                WHERE cm2.room_id = cr.id AND cm2.is_hidden = false
                ORDER BY cm2.created_at DESC LIMIT 1) AS last_message,
