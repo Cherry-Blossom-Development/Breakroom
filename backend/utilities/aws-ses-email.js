@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const { SESClient, SendEmailCommand } = require('@aws-sdk/client-ses');
 
 // Create SES client - uses AWS credentials from environment
@@ -9,7 +11,20 @@ const sesClient = new SESClient({
   }
 });
 
+// With NODE_ENV=test nothing is sent: the last email to each address is written
+// to test-emails/mail-<address>.json, which the E2E tests can read through
+// GET /api/auth/test-emails/mail-<address>.
+const writeTestEmail = (to, from, subject, html, replyTo) => {
+  const dir = path.join(__dirname, '..', 'test-emails');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `mail-${path.basename(to)}.json`),
+    JSON.stringify({ to, from, replyTo, subject, html, timestamp: new Date().toISOString() }, null, 2));
+  return { status: 200, message: 'Email written to test-emails' };
+};
+
 const sendMail = async (to, from, subject, htmlContent, replyTo = null) => {
+  if (process.env.NODE_ENV === 'test') return writeTestEmail(to, from, subject, htmlContent, replyTo);
+
   const params = {
     Destination: {
       ToAddresses: [to]
