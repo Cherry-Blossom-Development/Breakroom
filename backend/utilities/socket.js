@@ -380,8 +380,11 @@ const initializeSocket = (io) => {
       }
     });
 
-    // Typing indicator
+    // Typing indicator, only for a room this socket has joined (join_room checks access)
+    const inRoom = (roomId) => socket.rooms.has(`room_${roomId}`);
+
     socket.on('typing_start', (roomId) => {
+      if (!inRoom(roomId)) return;
       socket.to(`room_${roomId}`).emit('user_typing', {
         user: socket.user.handle,
         roomId: roomId
@@ -389,6 +392,7 @@ const initializeSocket = (io) => {
     });
 
     socket.on('typing_stop', (roomId) => {
+      if (!inRoom(roomId)) return;
       socket.to(`room_${roomId}`).emit('user_stopped_typing', {
         user: socket.user.handle,
         roomId: roomId
