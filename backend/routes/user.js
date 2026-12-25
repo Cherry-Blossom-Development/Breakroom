@@ -14,6 +14,7 @@ const { extractToken } = require('../utilities/auth');
 const { checkPermission, hasPermission } = require('../middleware/checkPermission');
 const { findIdentifierCollision } = require('../utilities/userIdentifiers');
 const { getOnlineUserIds } = require('../utilities/socket');
+const { notBlockedSql } = require('../utilities/blocks');
 const { getSystemEmail } = require('../utilities/systemEmail');
 
 require('dotenv').config();
@@ -682,11 +683,13 @@ router.get('/badge-counts', authenticate, async (req, res) => {
                   COUNT(m.id) AS unread_count
            FROM users_rooms ur
            JOIN chat_messages m ON m.room_id = ur.room_id
+           JOIN chat_rooms cr ON cr.id = ur.room_id
            WHERE ur.user_id = $1
              AND ur.accepted = TRUE
              AND ur.notifications_muted = FALSE
              AND m.user_id != $2
              AND (ur.last_read_at IS NULL OR m.created_at > ur.last_read_at)
+             AND ${notBlockedSql('m', 'cr', '$1')}
            GROUP BY ur.room_id`,
           [req.user.id, req.user.id]
         );

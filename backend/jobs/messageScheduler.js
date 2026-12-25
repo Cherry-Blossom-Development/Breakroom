@@ -1,5 +1,6 @@
 const { getClient } = require('../utilities/db');
-const { emitToUser, getIO } = require('../utilities/socket');
+const { emitToUser, emitToRoom } = require('../utilities/socket');
+const { getBlockerIds } = require('../utilities/blocks');
 const { logCreation } = require('../utilities/creationLogger');
 const { checkAndFilterContent } = require('../utilities/contentFilter');
 const { sendToUsers, chatPushOptions } = require('../utilities/fcm');
@@ -100,20 +101,18 @@ async function deliverDueMessages() {
 
         checkAndFilterContent('chat_message', messageData.id, [body], msg.user_id).catch(() => {});
 
-        const io = getIO();
-        if (io) {
-          io.to(`room_${msg.room_id}`).emit('new_message', {
-            roomId: msg.room_id,
-            message: messageData
-          });
-        }
+        const blockerIds = await getBlockerIds(client, msg.room_id, msg.user_id);
+        emitToRoom(msg.room_id, blockerIds, 'new_message', {
+          roomId: msg.room_id,
+          message: messageData
+        });
 
         const members = await client.query(
           `SELECT user_id FROM users_rooms
            WHERE room_id = $1 AND user_id != $2 AND accepted = TRUE AND notifications_muted = FALSE`,
           [msg.room_id, msg.user_id]
         );
-        sendToUsers(members.rows.map(r => r.user_id), {
+        sendToUsers(members.rows.map(r => r.user_id).filter(id => !blockerIds.includes(id)), {
           type: 'chat_message',
           roomId: String(msg.room_id),
           roomName: msg.room_name,

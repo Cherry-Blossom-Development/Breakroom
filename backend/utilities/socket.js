@@ -5,7 +5,7 @@ const { sendToUsers, chatPushOptions } = require('./fcm');
 const { logCreation } = require('./creationLogger');
 const { getSite } = require('./site');
 const { ensureGreywireUser } = require('./greywire');
-const { isBlockedDm } = require('./blocks');
+const { isBlockedDm, getBlockerIds } = require('./blocks');
 const { checkRoomAccess } = require('./roomAccess');
 
 require('dotenv').config();
@@ -63,9 +63,22 @@ let ioInstance = null;
 const getIO = () => ioInstance;
 
 /**
+ * Emits a chat event caused by one person (a message, an edit, typing) to
+ * everyone in the room except those who have blocked them. blockerIds comes
+ * from getBlockerIds.
+ */
+function emitToRoom(roomId, blockerIds, event, data) {
+  if (!ioInstance) return;
+  ioInstance
+    .to(`room_${roomId}`)
+    .except(blockerIds.map(id => `user_${id}`))
+    .emit(event, data);
+}
+
+/**
  * Emits chat_badge_update to each member of a room except the sender, so
  * their unread counts update: members who accepted, haven't muted the room,
- * and have chat notifications on. Fire-and-forget, so a failure never blocks
+ * haven't blocked the sender, and have chat notifications on. Fire-and-forget, so a failure never blocks
  * the message. Called for every new message, whether it came over the socket
  * or through the REST routes (the mobile apps send over REST).
  */
@@ -85,7 +98,9 @@ function emitChatBadgeUpdates(roomId, senderId) {
              AND ur.notifications_muted = FALSE`,
           [roomId, senderId]
         );
+        const blockerIds = await getBlockerIds(badgeClient, roomId, senderId);
         for (const member of membersResult.rows) {
+          if (blockerIds.includes(member.user_id)) continue;
           const settingResult = await badgeClient.query(
             `SELECT notifications_enabled, notify_chat_messages
              FROM user_settings WHERE user_id = $1`,
@@ -285,8 +300,9 @@ const initializeSocket = (io) => {
         // Run keyword filter (async, fire-and-forget)
         checkAndFilterContent('chat_message', messageData.id, [message], socket.user.id).catch(() => {});
 
-        // Broadcast message to everyone in the room (including sender)
-        io.to(`room_${roomId}`).emit('new_message', {
+        // Broadcast message to everyone in the room (including sender), except people who blocked them
+        const blockerIds = await getBlockerIds(client, roomId, socket.user.id);
+        emitToRoom(roomId, blockerIds, 'new_message', {
           roomId: roomId,
           message: messageData
         });
@@ -308,7 +324,7 @@ const initializeSocket = (io) => {
                 `SELECT id FROM users WHERE handle IN (${placeholders}) AND id != $${handles.length + 1}`,
                 [...handles, socket.user.id]
               );
-              const mentionedIds = mentioned.rows.map(r => r.id);
+              const mentionedIds = mentioned.rows.map(r => r.id).filter(id => !blockerIds.includes(id));
               if (mentionedIds.length === 0) return;
 
               const excerpt = message.length > 100 ? message.substring(0, 100) + '…' : message;
@@ -351,7 +367,7 @@ const initializeSocket = (io) => {
                  WHERE room_id = $1 AND user_id != $2 AND accepted = TRUE AND notifications_muted = FALSE`,
                 [roomId, socket.user.id]
               );
-              const recipientIds = membersResult.rows.map(r => r.user_id);
+              const recipientIds = membersResult.rows.map(r => r.user_id).filter(id => !blockerIds.includes(id));
               if (recipientIds.length > 0) {
                 sendToUsers(recipientIds, {
                   type: 'chat_message',
@@ -383,21 +399,28 @@ const initializeSocket = (io) => {
     // Typing indicator, only for a room this socket has joined (join_room checks access)
     const inRoom = (roomId) => socket.rooms.has(`room_${roomId}`);
 
-    socket.on('typing_start', (roomId) => {
+    // Leaves out people who blocked the typist
+    const emitTyping = async (roomId, event) => {
       if (!inRoom(roomId)) return;
-      socket.to(`room_${roomId}`).emit('user_typing', {
-        user: socket.user.handle,
-        roomId: roomId
-      });
-    });
+      try {
+        const client = await getClient();
+        let blockerIds;
+        try {
+          blockerIds = await getBlockerIds(client, roomId, socket.user.id);
+        } finally {
+          client.release();
+        }
+        socket
+          .to(`room_${roomId}`)
+          .except(blockerIds.map(id => `user_${id}`))
+          .emit(event, { user: socket.user.handle, roomId: roomId });
+      } catch (err) {
+        console.error('Typing event failed (non-fatal):', err.message);
+      }
+    };
 
-    socket.on('typing_stop', (roomId) => {
-      if (!inRoom(roomId)) return;
-      socket.to(`room_${roomId}`).emit('user_stopped_typing', {
-        user: socket.user.handle,
-        roomId: roomId
-      });
-    });
+    socket.on('typing_start', (roomId) => emitTyping(roomId, 'user_typing'));
+    socket.on('typing_stop', (roomId) => emitTyping(roomId, 'user_stopped_typing'));
 
     // Join a blog post room for real-time comments
     socket.on('join_post', (postId) => {
@@ -529,4 +552,4 @@ const emitHaulonautSectorArrival = (sectorId, character) => {
   });
 };
 
-module.exports = { initializeSocket, userSockets, isOnline, getOnlineUserIds, getIO, emitToUser, emitHaulonautSectorArrival, emitChatBadgeUpdates };
+module.exports = { initializeSocket, userSockets, isOnline, getOnlineUserIds, getIO, emitToUser, emitToRoom, emitHaulonautSectorArrival, emitChatBadgeUpdates };

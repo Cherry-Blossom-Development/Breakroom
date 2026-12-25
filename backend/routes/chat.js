@@ -4,14 +4,14 @@ const jwt = require('jsonwebtoken');
 const multer = require('multer');
 const path = require('path');
 const { getClient } = require('../utilities/db');
-const { getIO, emitChatBadgeUpdates } = require('../utilities/socket');
+const { getIO, emitToRoom, emitChatBadgeUpdates } = require('../utilities/socket');
 const { uploadToS3 } = require('../utilities/aws-s3');
 const { extractToken } = require('../utilities/auth');
 const { checkAndFilterContent } = require('../utilities/contentFilter');
 const { sendToUsers, chatPushOptions } = require('../utilities/fcm');
 const { logCreation } = require('../utilities/creationLogger');
 const { isGreywireUser } = require('../utilities/greywire');
-const { isBlockedPair, isBlockedDm } = require('../utilities/blocks');
+const { isBlockedPair, isBlockedDm, notBlockedSql, getBlockerIds } = require('../utilities/blocks');
 const { requireRoomAccess, requireCanCreateRoom } = require('../utilities/roomAccess');
 
 require('dotenv').config();
@@ -166,6 +166,7 @@ router.get('/rooms/unread-summary', authenticateToken, async (req, res) => {
        JOIN chat_messages cm ON cm.room_id = cr.id
            AND cm.is_hidden = false
            AND cm.created_at > COALESCE(ur.last_read_at, '1970-01-01 00:00:00')
+           AND ${notBlockedSql('cm', 'cr', '$1')}
        WHERE cr.is_active = true
          AND (cr.type = 'dm' OR cr.site = $2)
        GROUP BY cr.id, cr.name, ur.last_read_at
@@ -194,15 +195,17 @@ router.get('/rooms/recent', authenticateToken, async (req, res) => {
            AND ur.user_id = $1
            AND ur.accepted = true
        JOIN chat_messages cm ON cm.id = (
-           SELECT id FROM chat_messages
-           WHERE room_id = cr.id AND is_hidden = false
-           ORDER BY created_at DESC
+           SELECT latest.id FROM chat_messages latest
+           WHERE latest.room_id = cr.id AND latest.is_hidden = false
+             AND ${notBlockedSql('latest', 'cr', '$1')}
+           ORDER BY latest.created_at DESC
            LIMIT 1
        )
        JOIN users u ON u.id = cm.user_id
        LEFT JOIN chat_messages unread ON unread.room_id = cr.id
            AND unread.is_hidden = false
            AND unread.created_at > COALESCE(ur.last_read_at, '1970-01-01 00:00:00')
+           AND ${notBlockedSql('unread', 'cr', '$1')}
        WHERE cr.is_active = true
          AND (cr.type = 'dm' OR cr.site = $2)
        GROUP BY cr.id, cr.name, cm.id, cm.message, u.handle, cm.created_at
@@ -294,11 +297,13 @@ router.get('/rooms/:roomId/messages', authenticateToken, async (req, res) => {
           u.id as user_id, u.handle
         FROM chat_messages m
         JOIN users u ON m.user_id = u.id
+        JOIN chat_rooms cr ON cr.id = m.room_id
         WHERE m.room_id = $1 AND m.created_at < $2 AND m.is_hidden = FALSE
+          AND ${notBlockedSql('m', 'cr', '$4')}
         ORDER BY m.created_at DESC
         LIMIT $3
       `;
-      params = [roomId, before, limit];
+      params = [roomId, before, limit, req.user.id];
     } else {
       query = `
         SELECT
@@ -306,11 +311,13 @@ router.get('/rooms/:roomId/messages', authenticateToken, async (req, res) => {
           u.id as user_id, u.handle
         FROM chat_messages m
         JOIN users u ON m.user_id = u.id
+        JOIN chat_rooms cr ON cr.id = m.room_id
         WHERE m.room_id = $1 AND m.is_hidden = FALSE
+          AND ${notBlockedSql('m', 'cr', '$3')}
         ORDER BY m.created_at DESC
         LIMIT $2
       `;
-      params = [roomId, limit];
+      params = [roomId, limit, req.user.id];
     }
 
     const messages = await client.query(query, params);
@@ -320,8 +327,12 @@ router.get('/rooms/:roomId/messages', authenticateToken, async (req, res) => {
     let hasMore = false;
     if (rows.length > 0) {
       const olderCheck = await client.query(
-        `SELECT 1 FROM chat_messages WHERE room_id = $1 AND created_at < $2 LIMIT 1`,
-        [roomId, rows[0].created_at]
+        `SELECT 1 FROM chat_messages m
+         JOIN chat_rooms cr ON cr.id = m.room_id
+         WHERE m.room_id = $1 AND m.created_at < $2 AND m.is_hidden = FALSE
+           AND ${notBlockedSql('m', 'cr', '$3')}
+         LIMIT 1`,
+        [roomId, rows[0].created_at, req.user.id]
       );
       hasMore = olderCheck.rowCount > 0;
     }
@@ -387,14 +398,12 @@ router.post('/rooms/:roomId/messages', authenticateToken, async (req, res) => {
     // Run keyword filter (async, non-blocking to response)
     checkAndFilterContent('chat_message', messageData.id, [message], req.user.id).catch(() => {});
 
-    // Broadcast message to everyone in the room via socket
-    const io = getIO();
-    if (io) {
-      io.to(`room_${roomId}`).emit('new_message', {
-        roomId: parseInt(roomId),
-        message: messageData
-      });
-    }
+    // Broadcast message via socket to everyone in the room, except people who blocked the sender
+    const blockerIds = await getBlockerIds(client, roomId, req.user.id);
+    emitToRoom(roomId, blockerIds, 'new_message', {
+      roomId: parseInt(roomId),
+      message: messageData
+    });
     emitChatBadgeUpdates(roomId, req.user.id);
 
     // Push notification to room members who are offline
@@ -405,7 +414,7 @@ router.post('/rooms/:roomId/messages', authenticateToken, async (req, res) => {
        WHERE room_id = $1 AND user_id != $2 AND accepted = TRUE AND notifications_muted = FALSE`,
       [roomId, req.user.id]
     );
-    const recipientIds = membersResult.rows.map(r => r.user_id);
+    const recipientIds = membersResult.rows.map(r => r.user_id).filter(id => !blockerIds.includes(id));
     sendToUsers(recipientIds, {
       type: 'chat_message',
       roomId: String(roomId),
@@ -478,14 +487,12 @@ router.post('/rooms/:roomId/image', authenticateToken, upload.single('image'), a
       userAgent: req.headers['user-agent']
     }).catch(() => {});
 
-    // Broadcast message to everyone in the room via socket
-    const io = getIO();
-    if (io) {
-      io.to(`room_${roomId}`).emit('new_message', {
-        roomId: parseInt(roomId),
-        message: messageData
-      });
-    }
+    // Broadcast message via socket to everyone in the room, except people who blocked the sender
+    const blockerIds = await getBlockerIds(client, roomId, req.user.id);
+    emitToRoom(roomId, blockerIds, 'new_message', {
+      roomId: parseInt(roomId),
+      message: messageData
+    });
     emitChatBadgeUpdates(roomId, req.user.id);
 
     res.status(201).json({
@@ -553,14 +560,12 @@ router.post('/rooms/:roomId/video', authenticateToken, videoUpload.single('video
       userAgent: req.headers['user-agent']
     }).catch(() => {});
 
-    // Broadcast message to everyone in the room via socket
-    const io = getIO();
-    if (io) {
-      io.to(`room_${roomId}`).emit('new_message', {
-        roomId: parseInt(roomId),
-        message: messageData
-      });
-    }
+    // Broadcast message via socket to everyone in the room, except people who blocked the sender
+    const blockerIds = await getBlockerIds(client, roomId, req.user.id);
+    emitToRoom(roomId, blockerIds, 'new_message', {
+      roomId: parseInt(roomId),
+      message: messageData
+    });
     emitChatBadgeUpdates(roomId, req.user.id);
 
     res.status(201).json({
@@ -1039,13 +1044,11 @@ router.put('/rooms/:roomId/messages/:messageId', authenticateToken, async (req, 
 
     const messageData = updated.rows[0];
 
-    const io = getIO();
-    if (io) {
-      io.to(`room_${roomId}`).emit('message_edited', {
-        roomId: parseInt(roomId),
-        message: messageData
-      });
-    }
+    const blockerIds = await getBlockerIds(client, roomId, req.user.id);
+    emitToRoom(roomId, blockerIds, 'message_edited', {
+      roomId: parseInt(roomId),
+      message: messageData
+    });
 
     res.status(200).json({ message: messageData });
   } catch (err) {

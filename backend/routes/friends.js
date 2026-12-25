@@ -377,7 +377,7 @@ router.post('/block/:userId', authenticate, async (req, res) => {
   }
 });
 
-// Unblock a user
+// Unblock a user, clearing both kinds of block (see utilities/blocks.js)
 router.delete('/block/:userId', authenticate, async (req, res) => {
   const { userId } = req.params;
   const targetUserId = parseInt(userId);
@@ -388,8 +388,12 @@ router.delete('/block/:userId', authenticate, async (req, res) => {
       'DELETE FROM friends WHERE user_id = $1 AND friend_id = $2 AND status = $3',
       [req.user.id, targetUserId, 'blocked']
     );
+    const moderationResult = await client.query(
+      'DELETE FROM user_blocks WHERE blocker_user_id = $1 AND blocked_user_id = $2',
+      [req.user.id, targetUserId]
+    );
 
-    if (result.rowCount === 0) {
+    if (result.rowCount === 0 && moderationResult.rowCount === 0) {
       return res.status(404).json({ message: 'Block not found' });
     }
 
@@ -402,16 +406,22 @@ router.delete('/block/:userId', authenticate, async (req, res) => {
   }
 });
 
-// Get blocked users
+// Get blocked users, by either kind of block (see utilities/blocks.js)
 router.get('/blocked', authenticate, async (req, res) => {
   const client = await getClient();
   try {
     const blocked = await client.query(
-      `SELECT u.id, u.handle, u.first_name, u.last_name, f.created_at as blocked_at
-       FROM friends f
-       JOIN users u ON f.friend_id = u.id
-       WHERE f.user_id = $1 AND f.status = 'blocked'
-       ORDER BY f.created_at DESC`,
+      `SELECT u.id, u.handle, u.first_name, u.last_name, MAX(b.blocked_at) as blocked_at
+       FROM (
+         SELECT friend_id AS user_id, created_at AS blocked_at
+         FROM friends WHERE user_id = $1 AND status = 'blocked'
+         UNION ALL
+         SELECT blocked_user_id, created_at
+         FROM user_blocks WHERE blocker_user_id = $1
+       ) b
+       JOIN users u ON u.id = b.user_id
+       GROUP BY u.id, u.handle, u.first_name, u.last_name
+       ORDER BY blocked_at DESC`,
       [req.user.id]
     );
 
