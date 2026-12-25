@@ -1,6 +1,7 @@
 import { reactive } from 'vue'
 import { authFetch } from '../utilities/authFetch'
 import { presence } from './presence.js'
+import { moderationStore } from './moderation.js'
 
 const state = reactive({
   friends: [],
@@ -240,6 +241,8 @@ export const friends = reactive({
         throw new Error(data.message || 'Failed to unblock user')
       }
       state.blocked = state.blocked.filter(b => b.id !== userId)
+      // The backend clears both kinds of block
+      moderationStore.removeBlock(userId)
     } catch (err) {
       state.error = err.message
       throw err

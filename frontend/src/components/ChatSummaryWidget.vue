@@ -223,11 +223,15 @@ async function blockUser(msg) {
   if (!msg.user_id) return
   if (moderationStore.isBlocked(msg.user_id)) {
     const res = await fetch(`/api/moderation/block/${msg.user_id}`, { method: 'DELETE', credentials: 'include' })
-    if (res.ok) moderationStore.removeBlock(msg.user_id)
+    if (!res.ok) return
+    moderationStore.removeBlock(msg.user_id)
   } else {
     const res = await fetch(`/api/moderation/block/${msg.user_id}`, { method: 'POST', credentials: 'include' })
-    if (res.ok) moderationStore.addBlock(msg.user_id)
+    if (!res.ok) return
+    moderationStore.addBlock(msg.user_id)
   }
+  // The backend leaves a blocked person's messages out of shared rooms
+  await loadMessages(currentRoomId.value)
 }
 
 async function toggleMute() {

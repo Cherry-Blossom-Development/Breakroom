@@ -232,6 +232,14 @@ export const chat = reactive({
     }
   },
 
+  // Load the open room's newest messages again (after blocking someone)
+  async reloadMessages() {
+    const roomId = state.currentRoom
+    if (!roomId) return
+    const messages = await this.fetchMessages(roomId)
+    if (state.currentRoom === roomId) state.messages = messages
+  },
+
   // Fetch the previous batch of messages (50 older than current oldest)
   async fetchOlderMessages() {
     if (state.isLoadingOlderMessages || !state.hasOlderMessages || !state.currentRoom || !state.oldestMessageDate) return null
