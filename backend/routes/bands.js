@@ -561,7 +561,7 @@ router.post('/:id/email-invites', authenticate, async (req, res) => {
         bandName,
         url: `${SITES.greywire.url}/band-invite/${token}`,
         buttonLabel: 'Accept Invite',
-        intro: 'The Greywire community is where Greywire pedal owners chat, share recordings and practice with their bands. Joining is free with any Greywire pedal: sign up, then claim your pedal.',
+        intro: 'The Greywire community is where musicians chat, share recordings and practice with their bands. Joining is free: sign up, then accept the invite.',
         footnote: "This invite expires in 7 days. If you don't want to join, you can ignore this email.",
       });
       // Not sendMailToUser: no account yet, so no alternate_email (see below)
