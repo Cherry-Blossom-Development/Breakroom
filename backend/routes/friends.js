@@ -200,7 +200,7 @@ router.post('/request/:userId', authenticate, async (req, res) => {
       emitToUser(targetUserId, 'friend_badge_update', {});
       sendToUser(targetUserId, {
         type: 'friend_request',
-        senderHandle: req.user.username
+        senderHandle: req.user.handle
       }).catch(() => {});
     }
 

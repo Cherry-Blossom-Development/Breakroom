@@ -260,7 +260,7 @@ router.post('/:postId', authenticate, async (req, res) => {
         sendToUser(post.user_id, {
           type: 'blog_comment',
           postId: String(postId),
-          commenterHandle: req.user.username,
+          commenterHandle: req.user.handle,
           preview: content.substring(0, 100)
         }, { site: 'prosaurus' }).catch(() => {}); // blogs are Prosaurus only
       }
