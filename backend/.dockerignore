@@ -2,3 +2,16 @@
 .env.*
 node_modules
 session-uploads
+
+# Keys, certificates and test output: images are public on Docker Hub, so none
+# of these may go into one. The server gets its secrets from its own .env.
+*service-account*.json
+etc/encrypt
+etc/encrypt.tar.gz
+etc/letsencrypt
+**/*.pem
+**/*.key
+**/*.p8
+**/*.p12
+**/*.jks
+test-emails
